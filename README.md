@@ -570,6 +570,26 @@ AuthenticationComponent(
 `AuthView` gained a `.passkeySetup` case for this — source-breaking only for a host that switches over
 it exhaustively.
 
+### Passkey sign-in
+
+The login view shows "Sign in with Passkey" (identifier `passkey-sign-in`) when you pass an
+assertion ceremony as `authenticatePasskeyCredential:` and passkeys are enabled for the app. The
+ceremony gets the server's authentication options (the raw JSON `getPasskeyAuthenticationOptions`
+returns), runs your `ASAuthorizationController` assertion, and answers a
+`PasskeyAssertionCredential` with base64url fields. Throw `CancellationError` when the user cancels,
+and the view shows no error. The response then goes through the same steps as a password sign-in:
+two-factor, a forced reset, disclaimers, required two-factor setup. Pass `showPasskeySignIn: false`
+to hide the button.
+
+```swift
+AuthenticationComponent(
+    onAuthenticationSuccess: { response in /* signed in */ },
+    authenticatePasskeyCredential: { optionsJSON in try await myPasskeyAuthenticator.assert(optionsJSON) }
+)
+```
+
+A provider named `Passkey` in the server's provider list is never shown as a social sign-in button.
+
 ## Speech-to-text
 
 `client.ai.transcribeAudio(audioData:contentType:configurationId:language:)` posts a recorded clip
