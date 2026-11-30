@@ -38,6 +38,14 @@ public final class WildwoodAuthModel {
     @ObservationIgnored private let offerPasskeySetupOnSignup: Bool
     /// The host injected a passkey creation ceremony; without one the step is never offered.
     @ObservationIgnored private let canCreatePasskey: Bool
+    /// Show "Sign in with Passkey" on the login view (JS `showPasskeySignIn`).
+    @ObservationIgnored private let showPasskeySignIn: Bool
+    /// The host's passkey assertion ceremony; without one passkey sign-in is never offered.
+    @ObservationIgnored private let authenticatePasskeyCredential: PasskeyCredentialAuthenticator?
+    /// The login view shows "Sign in with Passkey": the host allows it, a ceremony was injected, and
+    /// the server reports passkeys enabled for the app. Set by ``loadConfiguration()``; false on any
+    /// failure.
+    public private(set) var passkeySignInAvailable = false
 
     // Passkey setup after sign-up. The mark is set by the registration path and consumed (one-shot)
     // when sign-in completes; `userId` is the account the registration signed in as, so a completing
@@ -108,10 +116,14 @@ public final class WildwoodAuthModel {
         onAuthenticationError: ((String) -> Void)? = nil,
         onTwoFactorEnrollmentRequired: ((AuthenticationResponse) -> Void)? = nil,
         offerPasskeySetupOnSignup: Bool = true,
-        canCreatePasskey: Bool = false
+        canCreatePasskey: Bool = false,
+        showPasskeySignIn: Bool = true,
+        authenticatePasskeyCredential: PasskeyCredentialAuthenticator? = nil
     ) {
         self.offerPasskeySetupOnSignup = offerPasskeySetupOnSignup
         self.canCreatePasskey = canCreatePasskey
+        self.showPasskeySignIn = showPasskeySignIn
+        self.authenticatePasskeyCredential = authenticatePasskeyCredential
         self.client = client
         self.appId = appId ?? client.config.appId
         self.title = title
@@ -133,10 +145,28 @@ public final class WildwoodAuthModel {
         async let prov = client.auth.getAvailableProviders(appId: appId)
         authConfig = await ac
         captchaConfig = await cc
-        providers = await prov
+        // Passkeys are signed in with the login view's own button, never as an OAuth redirect.
+        providers = await prov.filter { !PasskeySignIn.isPasskeyProvider($0) }
         if let captchaConfig {
             client.captcha.setConfiguration(captchaConfig)
         }
+        await loadPasskeySignInAvailability(appId: appId)
+    }
+
+    /// The enabled check is asked only when the host allows the button and injected a ceremony.
+    /// `isPasskeyEnabled` answers false on any failure, so the button stays hidden then.
+    private func loadPasskeySignInAvailability(appId: String) async {
+        let canAuthenticate = authenticatePasskeyCredential != nil
+        guard showPasskeySignIn, canAuthenticate else {
+            passkeySignInAvailable = false
+            return
+        }
+        let appPasskeyEnabled = await client.auth.isPasskeyEnabled(appId: appId)
+        passkeySignInAvailable = PasskeySignIn.shouldShow(
+            showParameter: showPasskeySignIn,
+            canAuthenticateWithPasskey: canAuthenticate,
+            appPasskeyEnabled: appPasskeyEnabled
+        )
     }
 
     // MARK: - View navigation
@@ -457,6 +487,29 @@ public final class WildwoodAuthModel {
             await settlePasskeyDecision()
         } catch {
             SignupFunnel.error(client, error)
+            handleError(error)
+        }
+    }
+
+    /// Sign in with a passkey: options from the server, the host's assertion ceremony, verify, then
+    /// the same path as a password sign-in (two-factor, forced reset, disclaimers, required
+    /// enrollment). A passkey sign-in is never a new signup, so it is never offered the passkey step.
+    /// A cancelled ceremony (`CancellationError`) reports nothing.
+    public func handlePasskeySignIn() async {
+        clearMessages()
+        guard let authenticatePasskeyCredential, let appId, !appId.isEmpty else { return }
+        newSignupMark = nil
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let options = try await client.auth.getPasskeyAuthenticationOptions(appId: appId)
+            let credential = try await authenticatePasskeyCredential(options)
+            let response = try await client.auth.verifyPasskeyAuthentication(appId: appId, credential: credential)
+            processAuthResponse(response)
+            await settlePasskeyDecision()
+        } catch is CancellationError {
+            // The user dismissed the prompt: nothing failed, so say nothing.
+        } catch {
             handleError(error)
         }
     }

@@ -39,6 +39,12 @@ public struct AuthenticationComponent: View {
     /// The platform passkey creation ceremony (an `ASAuthorizationController` registration the host
     /// runs), passed to the embedded `PasskeyManagementView`. Without one the step is never offered.
     private let createPasskeyCredential: PasskeyCredentialCreator?
+    /// Show "Sign in with Passkey" on the login view. Only shown when
+    /// `authenticatePasskeyCredential` is supplied and passkeys are enabled for the app.
+    private let showPasskeySignIn: Bool
+    /// The platform passkey assertion ceremony (an `ASAuthorizationController` assertion the host
+    /// runs). Throw `CancellationError` when the user cancels. Without one the button never shows.
+    private let authenticatePasskeyCredential: PasskeyCredentialAuthenticator?
 
     @State private var model: WildwoodAuthModel?
 
@@ -53,10 +59,14 @@ public struct AuthenticationComponent: View {
         onRegisterClick: (() -> Void)? = nil,
         onTwoFactorEnrollmentRequired: ((AuthenticationResponse) -> Void)? = nil,
         offerPasskeySetupOnSignup: Bool = true,
-        createPasskeyCredential: PasskeyCredentialCreator? = nil
+        createPasskeyCredential: PasskeyCredentialCreator? = nil,
+        showPasskeySignIn: Bool = true,
+        authenticatePasskeyCredential: PasskeyCredentialAuthenticator? = nil
     ) {
         self.offerPasskeySetupOnSignup = offerPasskeySetupOnSignup
         self.createPasskeyCredential = createPasskeyCredential
+        self.showPasskeySignIn = showPasskeySignIn
+        self.authenticatePasskeyCredential = authenticatePasskeyCredential
         self.appId = appId
         self.title = title
         self.showDetailedErrors = showDetailedErrors
@@ -93,7 +103,9 @@ public struct AuthenticationComponent: View {
                 onAuthenticationError: onAuthenticationError,
                 onTwoFactorEnrollmentRequired: onTwoFactorEnrollmentRequired,
                 offerPasskeySetupOnSignup: offerPasskeySetupOnSignup,
-                canCreatePasskey: createPasskeyCredential != nil
+                canCreatePasskey: createPasskeyCredential != nil,
+                showPasskeySignIn: showPasskeySignIn,
+                authenticatePasskeyCredential: authenticatePasskeyCredential
             )
             model = created
             await created.loadConfiguration()
@@ -182,7 +194,7 @@ private struct AuthFlowView: View {
                     || (model.requiresLoginCaptcha && model.captchaToken == nil)
             )
 
-            if !model.providers.isEmpty {
+            if model.passkeySignInAvailable || !model.providers.isEmpty {
                 providerButtons
             }
 
@@ -210,6 +222,18 @@ private struct AuthFlowView: View {
                 VStack { Divider() }
                 Text("or continue with").font(.caption).foregroundStyle(.secondary)
                 VStack { Divider() }
+            }
+            // Passkey first, as .NET and React render it. The ceremony is the host's (injected).
+            if model.passkeySignInAvailable {
+                Button {
+                    Task { await model.handlePasskeySignIn() }
+                } label: {
+                    Label("Sign in with Passkey", systemImage: "person.badge.key")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(model.isLoading)
+                .accessibilityIdentifier("passkey-sign-in")
             }
             ForEach(model.providers) { provider in
                 Button {
