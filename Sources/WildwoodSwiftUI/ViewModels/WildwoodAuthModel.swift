@@ -10,6 +10,10 @@ public enum AuthView: Sendable, Equatable {
     /// The app requires two-factor authentication and the user has not set it up: the session is
     /// signed in with restricted tokens until they enroll.
     case twoFactorEnrollment
+    /// A newly registered user is offered an optional passkey before sign-in completes. Added
+    /// November 2026: source-breaking only for a host that switches over `AuthView` exhaustively,
+    /// the same policy `.twoFactorEnrollment` followed.
+    case passkeySetup
 }
 
 @MainActor
@@ -29,6 +33,23 @@ public final class WildwoodAuthModel {
     /// restricted session is still signed in, because enrollment calls need its tokens. Same
     /// contract as .NET's OnTwoFactorEnrollmentRequired and JS's onTwoFactorEnrollmentRequired.
     @ObservationIgnored private let onTwoFactorEnrollmentRequired: ((AuthenticationResponse) -> Void)?
+    /// Offer a newly registered user a passkey before sign-in completes (.NET
+    /// `OfferPasskeySetupOnSignup`, JS `offerPasskeySetupOnSignup`).
+    @ObservationIgnored private let offerPasskeySetupOnSignup: Bool
+    /// The host injected a passkey creation ceremony; without one the step is never offered.
+    @ObservationIgnored private let canCreatePasskey: Bool
+
+    // Passkey setup after sign-up. The mark is set by the registration path and consumed (one-shot)
+    // when sign-in completes; `userId` is the account the registration signed in as, so a completing
+    // sign-in for a different user is not treated as a signup.
+    private struct NewSignupMark { let userId: String? }
+    @ObservationIgnored private var newSignupMark: NewSignupMark?
+    @ObservationIgnored private var passkeySetupResponse: AuthenticationResponse?
+    /// The in-flight "is the step offered?" check; async entry points await it so they return
+    /// only once the outcome (step shown or success reported) is settled.
+    @ObservationIgnored private(set) var passkeyDecision: Task<Void, Never>?
+    /// A passkey changed on the `.passkeySetup` view: show "Continue" rather than "Skip for now".
+    public private(set) var passkeyAdded = false
 
     // View state
     public private(set) var view: AuthView = .login
@@ -85,8 +106,12 @@ public final class WildwoodAuthModel {
         showDetailedErrors: Bool = true,
         onAuthenticationSuccess: ((AuthenticationResponse) -> Void)? = nil,
         onAuthenticationError: ((String) -> Void)? = nil,
-        onTwoFactorEnrollmentRequired: ((AuthenticationResponse) -> Void)? = nil
+        onTwoFactorEnrollmentRequired: ((AuthenticationResponse) -> Void)? = nil,
+        offerPasskeySetupOnSignup: Bool = true,
+        canCreatePasskey: Bool = false
     ) {
+        self.offerPasskeySetupOnSignup = offerPasskeySetupOnSignup
+        self.canCreatePasskey = canCreatePasskey
         self.client = client
         self.appId = appId ?? client.config.appId
         self.title = title
@@ -117,6 +142,9 @@ public final class WildwoodAuthModel {
     // MARK: - View navigation
 
     public func setView(_ nextView: AuthView) {
+        if nextView != .passkeySetup {
+            passkeySetupResponse = nil
+        }
         if nextView == .login || nextView == .register {
             resetChallengeState()
         }
@@ -149,6 +177,7 @@ public final class WildwoodAuthModel {
         case .forgotPassword: return "Forgot Password"
         case .disclaimers: return "Accept Disclaimers"
         case .twoFactorEnrollment: return "Set Up Two-Factor Authentication"
+        case .passkeySetup: return "Add a Passkey"
         }
     }
 
@@ -211,6 +240,71 @@ public final class WildwoodAuthModel {
 
     private func completeAuth(_ response: AuthenticationResponse) {
         client.session.login(response)
+        succeedOrOfferPasskey(response)
+    }
+
+    // MARK: - Passkey setup after sign-up
+
+    /// Sign-in is complete and unrestricted. A newly registered user may be offered a passkey first;
+    /// the `.passkeySetup` view reports success itself (``finishPasskeySetup()``). The enabled check
+    /// runs in ``passkeyDecision``; any failure reports success, so sign-in is never blocked.
+    private func succeedOrOfferPasskey(_ response: AuthenticationResponse) {
+        let mark = newSignupMark
+        newSignupMark = nil
+
+        // A completing sign-in for a different user (the new user walked away from a later step and
+        // someone else signed in) is not the signup. A `let`, because the decision task captures it.
+        let isNewSignup: Bool
+        if let mark {
+            isNewSignup = mark.userId == nil || response.userId.isEmpty || mark.userId == response.userId
+        } else {
+            isNewSignup = false
+        }
+
+        guard isNewSignup, offerPasskeySetupOnSignup, canCreatePasskey,
+              let appId, !appId.isEmpty, !response.jwtToken.isEmpty
+        else {
+            onAuthenticationSuccess?(response)
+            return
+        }
+
+        passkeyDecision = Task { [weak self] in
+            guard let self else { return }
+            let appPasskeyEnabled = await self.client.auth.isPasskeyEnabled(appId: appId)
+            if PasskeySignupStep.shouldOffer(
+                isNewSignup: isNewSignup,
+                offerParameter: self.offerPasskeySetupOnSignup,
+                canCreatePasskey: self.canCreatePasskey,
+                appPasskeyEnabled: appPasskeyEnabled
+            ) {
+                self.passkeySetupResponse = response
+                self.passkeyAdded = false
+                self.view = .passkeySetup
+            } else {
+                self.onAuthenticationSuccess?(response)
+            }
+        }
+    }
+
+    /// Lets an async entry point return only once a pending passkey decision has settled.
+    private func settlePasskeyDecision() async {
+        guard let decision = passkeyDecision else { return }
+        await decision.value
+        passkeyDecision = nil
+    }
+
+    /// On the `.passkeySetup` view: a passkey was added, renamed or removed.
+    public func handlePasskeySetupChanged() {
+        passkeyAdded = true
+    }
+
+    /// On the `.passkeySetup` view: skip or continue. Leaves the step and reports
+    /// `onAuthenticationSuccess` with the held sign-in response, once.
+    public func finishPasskeySetup() {
+        guard let response = passkeySetupResponse else { return }
+        passkeySetupResponse = nil
+        passkeyAdded = false
+        setView(.login)
         onAuthenticationSuccess?(response)
     }
 
@@ -256,6 +350,9 @@ public final class WildwoodAuthModel {
     private func beginTwoFactorEnrollment(_ response: AuthenticationResponse) {
         client.session.login(response)
         if let onTwoFactorEnrollmentRequired {
+            // The host takes the flow from here and never returns it to this component, so a
+            // pending new-signup mark must not linger into a later, unrelated sign-in.
+            newSignupMark = nil
             onTwoFactorEnrollmentRequired(response)
             return
         }
@@ -280,7 +377,9 @@ public final class WildwoodAuthModel {
         pendingAuth = nil
         view = .login
         if let response {
-            onAuthenticationSuccess?(response)
+            // A new account may be offered a passkey now that the token is unrestricted.
+            succeedOrOfferPasskey(response)
+            await settlePasskeyDecision()
         }
     }
 
@@ -316,6 +415,7 @@ public final class WildwoodAuthModel {
                 )
             )
             processAuthResponse(response)
+            await settlePasskeyDecision()
         } catch {
             handleError(error)
         }
@@ -348,7 +448,13 @@ public final class WildwoodAuthModel {
                     captchaResponse: captchaToken
                 )
             )
+            // A new account: completing sign-in may offer the passkey step (after disclaimers and any
+            // required two-factor enrollment). Only a registration that signed in counts.
+            newSignupMark = response.jwtToken.isEmpty
+                ? nil
+                : NewSignupMark(userId: response.userId.isEmpty ? nil : response.userId)
             processAuthResponse(response)
+            await settlePasskeyDecision()
         } catch {
             SignupFunnel.error(client, error)
             handleError(error)
@@ -507,7 +613,8 @@ public final class WildwoodAuthModel {
                 return
             }
 
-            onAuthenticationSuccess?(pendingAuth)
+            succeedOrOfferPasskey(pendingAuth)
+            await settlePasskeyDecision()
         } catch {
             handleError(error)
         }

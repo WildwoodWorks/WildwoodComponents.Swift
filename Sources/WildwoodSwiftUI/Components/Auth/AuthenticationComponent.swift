@@ -1,8 +1,9 @@
 #if os(iOS)
 // Complete login/register UI with social providers, 2FA challenge, forced
 // password reset, forgot password, disclaimer acceptance, and required two-factor
-// enrollment (the app requires 2FA and the user has none) — parity with
-// AuthenticationComponent in the React Native package.
+// enrollment (the app requires 2FA and the user has none), and the optional passkey a newly
+// registered user is offered before sign-in completes — parity with AuthenticationComponent in
+// the React Native package and (passkey step) .NET / React.
 
 import SwiftUI
 import AuthenticationServices
@@ -31,6 +32,13 @@ public struct AuthenticationComponent: View {
     /// The app requires two-factor and this user has none: the host takes over instead of the
     /// built-in enrollment view. See `WildwoodAuthModel`.
     private let onTwoFactorEnrollmentRequired: ((AuthenticationResponse) -> Void)?
+    /// Offer a newly registered user a passkey before sign-in completes. Only offered when
+    /// `createPasskeyCredential` is supplied and passkeys are enabled for the app; the user can
+    /// always skip. Same contract as .NET's `OfferPasskeySetupOnSignup`.
+    private let offerPasskeySetupOnSignup: Bool
+    /// The platform passkey creation ceremony (an `ASAuthorizationController` registration the host
+    /// runs), passed to the embedded `PasskeyManagementView`. Without one the step is never offered.
+    private let createPasskeyCredential: PasskeyCredentialCreator?
 
     @State private var model: WildwoodAuthModel?
 
@@ -43,8 +51,12 @@ public struct AuthenticationComponent: View {
         onAuthenticationSuccess: ((AuthenticationResponse) -> Void)? = nil,
         onAuthenticationError: ((String) -> Void)? = nil,
         onRegisterClick: (() -> Void)? = nil,
-        onTwoFactorEnrollmentRequired: ((AuthenticationResponse) -> Void)? = nil
+        onTwoFactorEnrollmentRequired: ((AuthenticationResponse) -> Void)? = nil,
+        offerPasskeySetupOnSignup: Bool = true,
+        createPasskeyCredential: PasskeyCredentialCreator? = nil
     ) {
+        self.offerPasskeySetupOnSignup = offerPasskeySetupOnSignup
+        self.createPasskeyCredential = createPasskeyCredential
         self.appId = appId
         self.title = title
         self.showDetailedErrors = showDetailedErrors
@@ -63,7 +75,8 @@ public struct AuthenticationComponent: View {
                     model: model,
                     oauthCallbackScheme: oauthCallbackScheme,
                     allowRegistration: allowRegistration,
-                    onRegisterClick: onRegisterClick
+                    onRegisterClick: onRegisterClick,
+                    createPasskeyCredential: createPasskeyCredential
                 )
             } else {
                 LoadingSpinnerView()
@@ -78,7 +91,9 @@ public struct AuthenticationComponent: View {
                 showDetailedErrors: showDetailedErrors,
                 onAuthenticationSuccess: onAuthenticationSuccess,
                 onAuthenticationError: onAuthenticationError,
-                onTwoFactorEnrollmentRequired: onTwoFactorEnrollmentRequired
+                onTwoFactorEnrollmentRequired: onTwoFactorEnrollmentRequired,
+                offerPasskeySetupOnSignup: offerPasskeySetupOnSignup,
+                canCreatePasskey: createPasskeyCredential != nil
             )
             model = created
             await created.loadConfiguration()
@@ -91,6 +106,7 @@ private struct AuthFlowView: View {
     let oauthCallbackScheme: String
     let allowRegistration: Bool?
     let onRegisterClick: (() -> Void)?
+    let createPasskeyCredential: PasskeyCredentialCreator?
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
     @Environment(\.wildwoodClient) private var client
     /// Campaign Attribution funnel: signup_start goes out once, on the first edit.
@@ -128,6 +144,7 @@ private struct AuthFlowView: View {
             case .forgotPassword: forgotPasswordView
             case .disclaimers: disclaimersView
             case .twoFactorEnrollment: twoFactorEnrollmentView
+            case .passkeySetup: passkeySetupView
             }
         }
     }
@@ -540,6 +557,50 @@ private struct AuthFlowView: View {
             .frame(maxWidth: .infinity)
             .disabled(model.isLoading)
         }
+    }
+
+    // MARK: - Passkey setup after sign-up
+
+    /// The optional passkey a newly registered user is offered before sign-in completes (.NET
+    /// `OfferPasskeySetupOnSignup`). Skip or Continue reports success with the held sign-in.
+    @ViewBuilder private var passkeySetupView: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Label("Sign in faster next time", systemImage: "person.badge.key")
+                    .font(.headline)
+                Text(
+                    "Add a passkey to sign in with your fingerprint, face or device PIN instead of a password. You can also do this later."
+                )
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            }
+
+            PasskeyManagementView(
+                appId: model.appId,
+                createCredential: createPasskeyCredential,
+                onPasskeysChanged: { model.handlePasskeySetupChanged() }
+            )
+
+            if model.passkeyAdded {
+                Button {
+                    model.finishPasskeySetup()
+                } label: {
+                    Text("Continue").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("passkey-onboarding-continue")
+            } else {
+                Button {
+                    model.finishPasskeySetup()
+                } label: {
+                    Text("Skip for now").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("passkey-onboarding-skip")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("passkey-onboarding")
     }
 }
 #endif

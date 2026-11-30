@@ -550,6 +550,26 @@ Throw `CancellationError` when the user dismisses the system sheet; it is report
 Without `createCredential`, passkeys can still be listed, renamed and removed, and the add control
 is replaced by a notice.
 
+### Passkey setup after sign-up
+
+`AuthenticationComponent` offers a newly registered user an optional passkey before
+`onAuthenticationSuccess` — the same step .NET and React show after their own registration. It
+appears only when you pass the same ceremony as `createPasskeyCredential:` and passkeys are enabled
+for the app, and it comes after disclaimers and any required two-factor setup. The user sees
+`PasskeyManagementView` with "Skip for now" (identifier `passkey-onboarding-skip`), which becomes
+"Continue" (`passkey-onboarding-continue`) once a passkey is added; either reports success with the
+sign-in. Pass `offerPasskeySetupOnSignup: false` to report success straight after registration.
+
+```swift
+AuthenticationComponent(
+    onAuthenticationSuccess: { response in /* signed in */ },
+    createPasskeyCredential: { optionsJSON in try await myPasskeyRegistrar.register(optionsJSON) }
+)
+```
+
+`AuthView` gained a `.passkeySetup` case for this — source-breaking only for a host that switches over
+it exhaustively.
+
 ## Speech-to-text
 
 `client.ai.transcribeAudio(audioData:contentType:configurationId:language:)` posts a recorded clip
