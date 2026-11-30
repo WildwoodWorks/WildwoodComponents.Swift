@@ -584,9 +584,18 @@ to hide the button.
 ```swift
 AuthenticationComponent(
     onAuthenticationSuccess: { response in /* signed in */ },
-    authenticatePasskeyCredential: { optionsJSON in try await myPasskeyAuthenticator.assert(optionsJSON) }
+    authenticatePasskeyCredential: { optionsJSON in
+        do {
+            return try await myPasskeyAuthenticator.assert(optionsJSON)
+        } catch let error as ASAuthorizationError where error.code == .canceled {
+            throw CancellationError()   // the user dismissed the sheet: no error shown
+        }
+    }
 )
 ```
+
+`ASAuthorizationController` reports a dismissed sheet as `ASAuthorizationError.canceled`, so map it
+to `CancellationError` as above; any other error is shown to the user.
 
 A provider named `Passkey` in the server's provider list is never shown as a social sign-in button.
 
