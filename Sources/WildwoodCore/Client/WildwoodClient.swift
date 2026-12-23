@@ -25,6 +25,8 @@ public final class WildwoodClient {
     /// Backend-connected notification inbox + delivery preferences (distinct from
     /// `notifications`, the transient in-memory toast queue).
     @ObservationIgnored public let notificationInbox: NotificationInboxService
+    /// The signed-in user's own account: deletion (GDPR Art. 17) and data export (Art. 15 and 20).
+    @ObservationIgnored public let account: AccountService
     @ObservationIgnored public let twoFactor: TwoFactorService
     @ObservationIgnored public let captcha: CaptchaService
     @ObservationIgnored public let disclaimer: DisclaimerService
@@ -76,6 +78,7 @@ public final class WildwoodClient {
         self.payment = PaymentService(http: http)
         self.notifications = NotificationService()
         self.notificationInbox = NotificationInboxService(http: http, defaultAppId: config.appId ?? "")
+        self.account = AccountService(http: http)
         self.twoFactor = TwoFactorService(http: http)
         self.captcha = CaptchaService()
         self.disclaimer = DisclaimerService(http: http, defaultAppId: config.appId ?? "")

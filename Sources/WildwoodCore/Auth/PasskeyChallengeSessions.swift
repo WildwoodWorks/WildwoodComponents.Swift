@@ -9,7 +9,8 @@ import Synchronization
 
 final class PasskeyChallengeSessions: Sendable {
     private static let capacity = 32
-    private static let lifetime: TimeInterval = 5 * 60
+    /// Longer than the server keeps a challenge (at most 11 minutes), so a slow prompt still finds its session.
+    private static let lifetime: TimeInterval = 12 * 60
 
     private struct Entry: Sendable {
         var sessionId: String

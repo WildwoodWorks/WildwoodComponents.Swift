@@ -169,6 +169,19 @@ public final class SessionManager {
         return true
     }
 
+    /// Call after the user kept their account (`client.account.cancelDeletion()`): drops the pending
+    /// deletion from the signed-in user, persists it and emits `.authChanged`, so UI driven by the
+    /// sign-in response (such as `PendingDeletionBanner`) stops showing it without a new sign-in.
+    public func clearPendingDeletion() {
+        guard var user = currentUser, user.pendingDeletion != nil else { return }
+        user.pendingDeletion = nil
+        currentUser = user
+        // Both copies: session restore reads the user from AuthService's store.
+        authService.clearStoredPendingDeletion()
+        persistAuthData(user)
+        events.emit(.authChanged(user))
+    }
+
     public func logout() {
         stopRefreshTimer()
         clearSessionStorage()
