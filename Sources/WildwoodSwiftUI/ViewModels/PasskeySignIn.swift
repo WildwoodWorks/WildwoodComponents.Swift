@@ -11,10 +11,14 @@ import WildwoodCore
 
 /// Runs the platform's passkey assertion ceremony over the server's authentication options (the raw
 /// JSON `getPasskeyAuthenticationOptions` returns) and answers the assertion to verify. Throw
-/// `CancellationError` when the user cancels: that is reported as no error at all.
+/// `CancellationError` when the user cancels or has no passkey: the login view then shows
+/// ``PasskeySignIn/unfinishedNote`` instead of an error.
 public typealias PasskeyCredentialAuthenticator = @MainActor (Data) async throws -> PasskeyAssertionCredential
 
 public enum PasskeySignIn {
+    /// Shown when a passkey sign-in ends without one. Same text in every stack.
+    public static let unfinishedNote = "Passkey sign-in did not finish. If this device has no passkey yet, sign in another way, then add one from your account settings."
+
     /// The button shows only when every condition holds.
     /// - Parameters:
     ///   - showParameter: The component's `showPasskeySignIn` parameter.

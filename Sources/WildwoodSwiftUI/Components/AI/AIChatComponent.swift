@@ -377,7 +377,7 @@ private struct ChatBubble: View {
     var body: some View {
         HStack {
             if isUser { Spacer(minLength: 40) }
-            Text(message.content)
+            messageText
                 .font(.callout)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -403,6 +403,15 @@ private struct ChatBubble: View {
     }
 
     private var isUser: Bool { message.role == "user" }
+
+    /// Only the assistant's own answers are read as Markdown tables.
+    @ViewBuilder private var messageText: some View {
+        if isUser || message.isError {
+            Text(message.content)
+        } else {
+            ChatMessageContent(content: message.content)
+        }
+    }
 
     private var bubbleBackground: AnyShapeStyle {
         if message.isError {
