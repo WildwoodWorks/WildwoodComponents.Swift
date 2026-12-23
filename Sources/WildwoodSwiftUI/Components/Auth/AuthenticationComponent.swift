@@ -234,6 +234,14 @@ private struct AuthFlowView: View {
                 .buttonStyle(.bordered)
                 .disabled(model.isLoading)
                 .accessibilityIdentifier("passkey-sign-in")
+
+                if model.passkeySignInUnfinished {
+                    Text(PasskeySignIn.unfinishedNote)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("passkey-note:unfinished")
+                }
             }
             ForEach(model.providers) { provider in
                 Button {

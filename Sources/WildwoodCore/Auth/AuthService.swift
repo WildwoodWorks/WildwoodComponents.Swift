@@ -813,6 +813,14 @@ public final class AuthService: Sendable {
 
     // MARK: - Internal storage
 
+    /// Drops the pending deletion from the stored user. Edits the stored copy instead of replacing it,
+    /// because a refresh that just landed may have put newer tokens there.
+    func clearStoredPendingDeletion() {
+        guard var user = getStoredUser(), user.pendingDeletion != nil else { return }
+        user.pendingDeletion = nil
+        storeUser(user)
+    }
+
     private func storeAuthentication(_ response: AuthenticationResponse) {
         if !response.jwtToken.isEmpty {
             storage.setItem(WildwoodStorageKeys.accessToken, response.jwtToken)
@@ -820,6 +828,10 @@ public final class AuthService: Sendable {
         if !response.refreshToken.isEmpty {
             storage.setItem(WildwoodStorageKeys.refreshToken, response.refreshToken)
         }
+        storeUser(response)
+    }
+
+    private func storeUser(_ response: AuthenticationResponse) {
         if let data = try? WildwoodJSON.encoder().encode(response),
            let json = String(data: data, encoding: .utf8) {
             storage.setItem(WildwoodStorageKeys.user, json)

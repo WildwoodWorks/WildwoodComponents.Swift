@@ -239,9 +239,13 @@ its CSS classes — so `ConsentTestID` names the two elements a suite actually n
 `consent-banner` on the banner and `consent-accept-all` on its primary button. The banner also has
 an `accessibilityLabel`, but that is translated copy; the identifier is the stable locator.
 
+`AccountDeletionTestID` names the account deletion screen and the pending-deletion banner, with the
+same strings as React Native. `account-deletion-state:<state>` says what the screen shows: `ready`,
+`pending`, `scheduled`, `erased` or `disabled`.
+
 #### The vocabulary is a product of its own
 
-All three enums, plus `ManageSection` (which `section:<name>` is built from), live in
+All four enums, plus `ManageSection` (which `section:<name>` is built from), live in
 **`WildwoodTestIDs`** — a Foundation-only library with no dependency on `WildwoodCore`,
 `WildwoodSwiftUI`, SwiftUI or UIKit. A UI test target adds that product alone and names an
 identifier without linking a single view:
@@ -576,8 +580,9 @@ The login view shows "Sign in with Passkey" (identifier `passkey-sign-in`) when 
 assertion ceremony as `authenticatePasskeyCredential:` and passkeys are enabled for the app. The
 ceremony gets the server's authentication options (the raw JSON `getPasskeyAuthenticationOptions`
 returns), runs your `ASAuthorizationController` assertion, and answers a
-`PasskeyAssertionCredential` with base64url fields. Throw `CancellationError` when the user cancels,
-and the view shows no error. The response then goes through the same steps as a password sign-in:
+`PasskeyAssertionCredential` with base64url fields. Throw `CancellationError` when the user cancels:
+the view shows a short note under the button (identifier `passkey-note:unfinished`) that says to sign
+in another way and add a passkey later, not an error. The response then goes through the same steps as a password sign-in:
 two-factor, a forced reset, disclaimers, required two-factor setup. Pass `showPasskeySignIn: false`
 to hide the button.
 
@@ -588,7 +593,7 @@ AuthenticationComponent(
         do {
             return try await myPasskeyAuthenticator.assert(optionsJSON)
         } catch let error as ASAuthorizationError where error.code == .canceled {
-            throw CancellationError()   // the user dismissed the sheet: no error shown
+            throw CancellationError()   // the user dismissed the sheet: a note, not an error
         }
     }
 )
@@ -598,6 +603,42 @@ AuthenticationComponent(
 to `CancellationError` as above; any other error is shown to the user.
 
 A provider named `Passkey` in the server's provider list is never shown as a social sign-in button.
+
+## Account deletion and data export
+
+`AccountDeletionComponent` lets the signed-in user delete their account and download their data. What
+it offers comes from the app's settings: whether deletion and export are on, the grace period, and
+how the user confirms (password, emailed code, or nothing extra). The user always types `DELETE` too.
+
+```swift
+AccountDeletionComponent(
+    onDeletionScheduled: { result in /* signed out everywhere; go to your login screen */ },
+    onDeletionCompleted: { result in /* erased now; result.erasureReference is set */ }
+)
+```
+
+- A scheduled or completed deletion ends every session on the server, so the component signs out
+  locally right after your callback. Pass `signOutOnDeletion: false` to do that yourself.
+- If the view goes away when the session ends, show the user the erasure reference yourself: it is on
+  the result `onDeletionCompleted` gets.
+- The export opens the share sheet with a JSON file, which is removed when the sheet closes. Pass
+  `onExport:` to save it yourself. The API allows one export every 10 minutes.
+
+Signing in does not cancel a scheduled deletion. Put `PendingDeletionBanner()` on your signed-in
+screen: it shows the date and a "Keep my account" button while the user's deletion is pending, and
+nothing otherwise.
+
+For your own screens, `client.account` has `getDeletionStatus()`, `sendDeletionCode()`,
+`requestDeletion(password:emailCode:)`, `cancelDeletion()` and `exportData()`, and
+`WildwoodAccountDeletionModel` carries the same rules as the component. After a cancel of your own,
+call `client.session.clearPendingDeletion()` so the banner goes away. The accessibility identifiers
+are in `AccountDeletionTestID`.
+
+## Tables in AI chat
+
+`AIChatComponent` shows a Markdown pipe table in an assistant message as a grid that scrolls sideways.
+Tables inside a fenced code block, user messages and error messages stay plain text. `ChatMarkdown`
+(in `WildwoodCore`) is the parser, if you draw messages yourself.
 
 ## Speech-to-text
 

@@ -57,8 +57,10 @@ public actor WildwoodHttpClient {
         try decode(await request(method: "GET", path: path, bodyData: nil, skipAuth: skipAuth, timeout: timeout))
     }
 
-    public func post<T: Decodable & Sendable>(_ path: String, body: some Encodable & Sendable, skipAuth: Bool = false, timeout: TimeInterval? = nil) async throws -> T {
-        try decode(await request(method: "POST", path: path, bodyData: encode(body), skipAuth: skipAuth, timeout: timeout))
+    /// `skipRefreshReplay`: a 401 is this endpoint's own answer (such as a wrong confirmation), not an
+    /// expired token, so it is thrown without refreshing the session and sending the request again.
+    public func post<T: Decodable & Sendable>(_ path: String, body: some Encodable & Sendable, skipAuth: Bool = false, timeout: TimeInterval? = nil, skipRefreshReplay: Bool = false) async throws -> T {
+        try decode(await request(method: "POST", path: path, bodyData: encode(body), skipAuth: skipAuth, timeout: timeout, skipRefreshReplay: skipRefreshReplay))
     }
 
     public func post<T: Decodable & Sendable>(_ path: String, skipAuth: Bool = false, timeout: TimeInterval? = nil) async throws -> T {
@@ -96,6 +98,16 @@ public actor WildwoodHttpClient {
     /// Raw-body GET for binary downloads (audio, images).
     public func getData(_ path: String, skipAuth: Bool = false, timeout: TimeInterval? = nil) async throws -> Data {
         try await request(method: "GET", path: path, bodyData: nil, skipAuth: skipAuth, timeout: timeout)
+    }
+
+    /// Raw-body GET that also reports the headers naming and typing the file.
+    public func getDownload(_ path: String, skipAuth: Bool = false, timeout: TimeInterval? = nil) async throws -> WildwoodHttpDownload {
+        let (data, response) = try await requestWithResponse(method: "GET", path: path, bodyData: nil, skipAuth: skipAuth, timeout: timeout)
+        return WildwoodHttpDownload(
+            data: data,
+            contentType: response.value(forHTTPHeaderField: "Content-Type"),
+            contentDisposition: response.value(forHTTPHeaderField: "Content-Disposition")
+        )
     }
 
     /// Raw-body POST for binary downloads (e.g. TTS audio).
@@ -260,8 +272,29 @@ public actor WildwoodHttpClient {
         bodyData: Data?,
         skipAuth: Bool,
         timeout: TimeInterval? = nil,
-        contentType: String = "application/json"
+        contentType: String = "application/json",
+        skipRefreshReplay: Bool = false
     ) async throws -> Data {
+        try await requestWithResponse(
+            method: method,
+            path: path,
+            bodyData: bodyData,
+            skipAuth: skipAuth,
+            timeout: timeout,
+            contentType: contentType,
+            skipRefreshReplay: skipRefreshReplay
+        ).0
+    }
+
+    private func requestWithResponse(
+        method: String,
+        path: String,
+        bodyData: Data?,
+        skipAuth: Bool,
+        timeout: TimeInterval? = nil,
+        contentType: String = "application/json",
+        skipRefreshReplay: Bool = false
+    ) async throws -> (Data, HTTPURLResponse) {
         let url = try joinUrl(base: config.baseUrl, path: path)
         let maxAttempts = config.enableRetry ? max(1, config.maxRetryAttempts) : 1
 
@@ -292,7 +325,7 @@ public actor WildwoodHttpClient {
                 // without ever replaying, leaving the caller signed out with a fresh token in
                 // hand. The `refreshReplayUsed` flag, not the attempt index, is what keeps this
                 // to a single refresh per request.
-                if !refreshReplayUsed,
+                if !refreshReplayUsed, !skipRefreshReplay,
                    await shouldRefreshAndReplayAfter401(status: error.status, skipAuth: skipAuth) {
                     refreshReplayUsed = true
                     continue
@@ -345,7 +378,7 @@ public actor WildwoodHttpClient {
         skipAuth: Bool,
         timeout: TimeInterval?,
         contentType: String
-    ) async throws -> Data {
+    ) async throws -> (Data, HTTPURLResponse) {
         let urlRequest = await buildRequest(
             method: method,
             url: url,
@@ -377,7 +410,7 @@ public actor WildwoodHttpClient {
             throw error
         }
 
-        return data
+        return (data, http)
     }
 
     // MARK: - Helpers
@@ -482,6 +515,19 @@ public actor WildwoodHttpClient {
                 details: data
             )
         }
+    }
+}
+
+/// A downloaded body with the headers that name and type it.
+public struct WildwoodHttpDownload: Sendable {
+    public var data: Data
+    public var contentType: String?
+    public var contentDisposition: String?
+
+    public init(data: Data, contentType: String? = nil, contentDisposition: String? = nil) {
+        self.data = data
+        self.contentType = contentType
+        self.contentDisposition = contentDisposition
     }
 }
 

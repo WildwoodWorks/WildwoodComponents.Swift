@@ -20,7 +20,7 @@ WildwoodTestIDs     ← accessibility-identifier vocabulary (Foundation only, no
 
 - **WildwoodTestIDs** is its own library product so a host's XCUITest target can name
   `disclaimer-accept-all` without linking any UI: `RegistrationSubscriptionTestID`,
-  `DisclaimerTestID`, `ConsentTestID`, `RegistrationSubscriptionViewKind`, `RegistrationFieldName`
+  `DisclaimerTestID`, `ConsentTestID`, `AccountDeletionTestID`, `RegistrationSubscriptionViewKind`, `RegistrationFieldName`
   and `ManageSection` (the type `section:<name>` is built from). `WildwoodSwiftUI` re-exports it,
   so `ManageSection` stays reachable from `import WildwoodSwiftUI` as before — but imports are
   file-scoped, so a file in `WildwoodSwiftUI` that NAMES one of those types needs its own
@@ -32,7 +32,7 @@ WildwoodTestIDs     ← accessibility-identifier vocabulary (Foundation only, no
   `aiFlowSubscriptions`, `documents`, `messaging`, `payment`, `appTier`, `features` (shared
   entitlement cache backing FeatureGate), `catalog` (shared public-catalog cache: 60 s TTL per app
   + currency override, one in-flight load, failures never cached), `twoFactor`, `captcha`,
-  `disclaimer`, `feedback`, `consent`, `attribution`, `notifications`, `notificationInbox`,
+  `disclaimer`, `account` (deletion and data export), `feedback`, `consent`, `attribution`, `notifications`, `notificationInbox`,
   `theme`, `events`, `http`, plus the app-wide `paymentActionHandler` seam. Strict Swift 6
   concurrency: `WildwoodHttpClient` and `TokenRefreshCoordinator` are actors;
   `SessionManager`/`NotificationService`/`ThemeService`/`AttributionService`/`FeatureStore`/
@@ -44,14 +44,14 @@ WildwoodTestIDs     ← accessibility-identifier vocabulary (Foundation only, no
   `didEnterBackgroundNotification`. The gating rules live in `AttributionRules` and the public
   `SignupFunnelRules` (signup_error categories, plan keys); SwiftUI reports the signup steps through
   the internal `SignupFunnel` helper and exposes `.wildwoodTrackScreen(_:)`.
-- **Components**: 46 `.swift` files under `Sources/WildwoodSwiftUI/Components/` (the Sync count
+- **Components**: 50 `.swift` files under `Sources/WildwoodSwiftUI/Components/` (the Sync count
   rule — support types such as `TierCard`, `UsageMath` and `StorePurchaseSettlement` included).
   `RegistrationAndSubscriptionComponent` (September 2026) is the shell over
   `RegistrationSubscriptionPricingView` / `…SignupView` / `…ManageView`; it supersedes
   `SignupWithSubscriptionComponent`, `AppTierComponent` and `PricingDisplayComponent`, all three
   now `@available(*, deprecated)` but unchanged and still supported.
 - **Test suite**: `WildwoodComponentsTestSuite.iOS/` — XcodeGen app (project.yml checked in,
-  .xcodeproj generated on a Mac), one test screen per component: 21 `case`s of `TestScreen`
+  .xcodeproj generated on a Mac), one test screen per component: 22 `case`s of `TestScreen`
   (the Sync count rule), including `registrationSubscription` and `attribution`. Custom plist keys
   go through XcodeGen's `info:` block, never `INFOPLIST_KEY_*`; the app registers the
   `wildwoodtest` URL scheme there so `.onOpenURL` / `SignupParams` / attribution capture can be

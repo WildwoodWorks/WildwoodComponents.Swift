@@ -64,6 +64,9 @@ public final class WildwoodAuthModel {
     public var isLoading = false
     public var errorMessage = ""
     public var successMessage = ""
+    /// The last passkey sign-in was dismissed or found no passkey (the platform does not say which).
+    /// The login view then shows ``PasskeySignIn/unfinishedNote``, not an error.
+    public private(set) var passkeySignInUnfinished = false
 
     // Config
     public private(set) var authConfig: AuthenticationConfiguration?
@@ -245,6 +248,7 @@ public final class WildwoodAuthModel {
     public func clearMessages() {
         errorMessage = ""
         successMessage = ""
+        passkeySignInUnfinished = false
     }
 
     private func resetChallengeState() {
@@ -494,7 +498,7 @@ public final class WildwoodAuthModel {
     /// Sign in with a passkey: options from the server, the host's assertion ceremony, verify, then
     /// the same path as a password sign-in (two-factor, forced reset, disclaimers, required
     /// enrollment). A passkey sign-in is never a new signup, so it is never offered the passkey step.
-    /// A cancelled ceremony (`CancellationError`) reports nothing.
+    /// A cancelled ceremony (`CancellationError`) is no error: it sets ``passkeySignInUnfinished``.
     public func handlePasskeySignIn() async {
         clearMessages()
         guard let authenticatePasskeyCredential, let appId, !appId.isEmpty else { return }
@@ -508,7 +512,8 @@ public final class WildwoodAuthModel {
             processAuthResponse(response)
             await settlePasskeyDecision()
         } catch is CancellationError {
-            // The user dismissed the prompt: nothing failed, so say nothing.
+            // Dismissed, or this device has no passkey yet: nothing failed, but say what to do next.
+            passkeySignInUnfinished = true
         } catch {
             handleError(error)
         }

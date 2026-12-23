@@ -59,6 +59,16 @@ struct TestScreenHost: View {
                 lastEvent = "2FA enabled: \(status.isEnabled), methods: \(status.methodCount)"
             }
 
+        case .accountDeletion:
+            VStack(alignment: .leading, spacing: 12) {
+                PendingDeletionBanner(onCancelled: { lastEvent = "Kept the account (banner)" })
+                AccountDeletionComponent(
+                    onDeletionScheduled: { result in lastEvent = "Scheduled: \(result.requestId)" },
+                    onDeletionCompleted: { result in lastEvent = "Erased: \(result.erasureReference ?? "?")" },
+                    onDeletionCancelled: { lastEvent = "Kept the account" }
+                )
+            }
+
         case .aiChat:
             VStack(alignment: .leading, spacing: 8) {
                 TextField("AI configuration ID", text: $aiConfigurationId)

@@ -158,6 +158,9 @@ public struct AuthenticationResponse: Codable, Sendable, Equatable {
     /// disclaimer acceptance (403 `TWO_FACTOR_ENROLLMENT_REQUIRED`) until the user enrolls and the
     /// session is refreshed. See ``SessionManager/refreshAfterTwoFactorEnrollment()``.
     public var requiresTwoFactorEnrollment: Bool
+    /// Set while this account is scheduled for deletion. Signing in does not cancel the deletion:
+    /// show `PendingDeletionBanner` so the user can keep the account.
+    public var pendingDeletion: PendingDeletion?
 
     public init(
         id: String = "",
@@ -178,7 +181,8 @@ public struct AuthenticationResponse: Codable, Sendable, Equatable {
         twoFactorSessionExpiresIn: Int? = nil,
         requiresDisclaimerAcceptance: Bool = false,
         pendingDisclaimers: [PendingDisclaimerModel]? = nil,
-        requiresTwoFactorEnrollment: Bool = false
+        requiresTwoFactorEnrollment: Bool = false,
+        pendingDeletion: PendingDeletion? = nil
     ) {
         self.id = id
         self.userId = userId
@@ -199,6 +203,7 @@ public struct AuthenticationResponse: Codable, Sendable, Equatable {
         self.requiresDisclaimerAcceptance = requiresDisclaimerAcceptance
         self.pendingDisclaimers = pendingDisclaimers
         self.requiresTwoFactorEnrollment = requiresTwoFactorEnrollment
+        self.pendingDeletion = pendingDeletion
     }
 
     public init(from decoder: Decoder) throws {
@@ -222,6 +227,8 @@ public struct AuthenticationResponse: Codable, Sendable, Equatable {
         requiresDisclaimerAcceptance = try container.decodeIfPresent(Bool.self, forKey: .requiresDisclaimerAcceptance) ?? false
         pendingDisclaimers = try container.decodeIfPresent([PendingDisclaimerModel].self, forKey: .pendingDisclaimers)
         requiresTwoFactorEnrollment = try container.decodeIfPresent(Bool.self, forKey: .requiresTwoFactorEnrollment) ?? false
+        // Only a reminder: an unreadable one must not fail the sign-in.
+        pendingDeletion = (try? container.decodeIfPresent(PendingDeletion.self, forKey: .pendingDeletion)) ?? nil
     }
 }
 
