@@ -165,7 +165,7 @@ public struct AccountDeletionComponent: View {
     @ViewBuilder private func readySection(_ model: WildwoodAccountDeletionModel) -> some View {
         Text("Delete my account").font(.headline)
         Text(Self.gracePeriodText(days: model.status?.gracePeriodDays ?? 0))
-        Text("We delete your profile and everything you created. Records the law requires us to keep, such as payments, are kept without your name or email.")
+        Text("We delete your account and your personal data. An organization you belong to may keep the work you did there, no longer linked to your account. Records the law requires us to keep, such as payments, are kept without your name or email.")
             .font(.callout)
             .foregroundStyle(.secondary)
 
